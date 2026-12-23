@@ -38,6 +38,20 @@ function createEvent(): {
 
 const onChanged = createEvent();
 
+/** Extension code calls `chrome.*` methods with a callback as the last argument as well as expecting a promise */
+function withCallback<Function_ extends (...arguments_: any[]) => Promise<unknown>>(function_: Function_): Function_ {
+	return async function(this: unknown, ...arguments_: unknown[]) {
+		const callback = arguments_.at(-1);
+		if (typeof callback !== 'function') {
+			return function_.apply(this, arguments_);
+		}
+
+		const promise = function_.apply(this, arguments_.slice(0, -1));
+		promise.then(result => callback(result)).catch(() => callback());
+		return promise;
+	} as Function_;
+}
+
 function createStorageArea(areaName: string, persistent: boolean): Record<string, any> {
 	const prefix = `chrome.storage.${areaName}:`;
 	const memory = new Map<string, unknown>();
@@ -64,7 +78,7 @@ function createStorageArea(areaName: string, persistent: boolean): Record<string
 			? GM_listValues().filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length))
 			: [...memory.keys()];
 
-	return {
+	const area: Record<string, any> = {
 		getKeys,
 		async get(request?: string | string[] | Record<string, unknown>) {
 			const defaults: Record<string, unknown> =
@@ -110,6 +124,12 @@ function createStorageArea(areaName: string, persistent: boolean): Record<string
 		},
 		async setAccessLevel() {/* Not needed */},
 	};
+
+	for (const method of ['get', 'set', 'remove', 'clear', 'getBytesInUse', 'getKeys', 'setAccessLevel'] as const) {
+		area[method] = withCallback(area[method].bind(area));
+	}
+
+	return area;
 }
 
 /** Page requests to other origins are blocked by GitHub's CSP, so they go through the userscript manager */
@@ -164,7 +184,7 @@ const manifest = {
 		getURL: (path: string) => path,
 		onMessage: createEvent(),
 		onInstalled: createEvent(),
-		async sendMessage(message: Record<string, unknown>) {
+		sendMessage: withCallback(async (message: Record<string, unknown>) => {
 			for (const [id, argument] of Object.entries(message)) {
 				if (id in messageHandlers) {
 					return messageHandlers[id](argument);
@@ -172,7 +192,7 @@ const manifest = {
 			}
 
 			return undefined;
-		},
+		}),
 	},
 	storage: {
 		sync: createStorageArea('sync', true),
