@@ -171,10 +171,14 @@ const messageHandlers: Record<string, (argument: any) => Promise<unknown>> = {
 	async openOptionsPage() {/* No options page */},
 };
 
+const hosts = ['https://github.com/*', 'https://api.github.com/*'];
 const manifest = {
 	name: 'Refined GitHub',
 	version: __USERSCRIPT_VERSION__,
 	manifest_version: 3,
+	permissions: ['storage'],
+	host_permissions: hosts,
+	content_scripts: [{matches: ['https://github.com/*', 'https://gist.github.com/*']}],
 };
 
 (globalThis as any).chrome = {
@@ -201,20 +205,22 @@ const manifest = {
 		onChanged,
 	},
 	permissions: {
-		contains: async () => true,
-		request: async () => true,
+		// The userscript manager grants what the manifest lists, nothing else
+		getAll: withCallback(async () => ({origins: hosts, permissions: ['storage']})),
+		contains: withCallback(async () => true),
+		request: withCallback(async () => true),
 		onAdded: createEvent(),
 		onRemoved: createEvent(),
 	},
 	tabs: {
-		async create({url, active = true}: {url: string; active?: boolean}) {
+		create: withCallback(async ({url, active = true}: {url: string; active?: boolean}) => {
 			GM_openInTab(url, {active});
-		},
-		async remove() {
+		}),
+		remove: withCallback(async () => {
 			globalThis.close();
-		},
-		async reload() {
+		}),
+		reload: withCallback(async () => {
 			location.reload();
-		},
+		}),
 	},
 };
