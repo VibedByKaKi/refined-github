@@ -13,6 +13,8 @@ declare const GM_xmlhttpRequest: (details: {
 	headers?: Record<string, string>;
 	onload: (response: {status: number; responseText: string}) => void;
 	onerror: () => void;
+	ontimeout?: () => void;
+	onabort?: () => void;
 }) => void;
 declare const __USERSCRIPT_VERSION__: string;
 
@@ -137,13 +139,20 @@ async function xhr(url: string, options: RequestInit = {}): Promise<string> {
 	return new Promise((resolve, reject) => {
 		GM_xmlhttpRequest({
 			url,
-			method: options.method,
+			// Some userscript managers never call back when the method is missing
+			method: options.method ?? 'GET',
 			headers: Object.fromEntries(new Headers(options.headers).entries()),
 			onload(response) {
 				resolve(response.status >= 200 && response.status < 300 ? response.responseText : '');
 			},
 			onerror() {
 				reject(new Error(`Request to ${url} failed`));
+			},
+			ontimeout() {
+				reject(new Error(`Request to ${url} timed out`));
+			},
+			onabort() {
+				reject(new Error(`Request to ${url} was aborted`));
 			},
 		});
 	});
